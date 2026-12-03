@@ -1,89 +1,67 @@
 # ==========================
 # Fichier docker-compose.yml
 # Stack: Backend (Spring Boot) + Frontend (Angular/Nginx) + MySQL + phpMyAdmin
-# Réseau unique: emp_net / Volume de données: emp_data
+# Réseaux: emp_net (front <-> back) et emp_db (back <-> MySQL/phpMyAdmin)
 # ==========================
 
 services:
-  # ------------------------
-  # Service Backend (Spring Boot)
-  # ------------------------
   emp_backend:
-    image:     # Image Docker du backend (doit être buildée avant: docker build -t emp_backend:latest emp_backend/.)
-    container_name:   # Nom du conteneur pour le backend
+    image: emp_backend:latest
+    container_name: backend_cont
     ports:
-      - "8090:8050"                   # Expose le port 8050 interne (Spring Boot) sur le port 8090 de la machine hôte
-                                      # => L’API sera accessible via http://localhost:8090
-    restart: always                   # Relance auto en cas de crash
-    depends_on:
-      -                          # Démarre après la base MySQL
-    environment:
-      # Chaîne de connexion MySQL (hôte = nom du service "db" sur le réseau Docker)
-      SPRING_DATASOURCE_URL: jdbc:mysql://db:3306/emp_db?createDatabaseIfNotExist=true
-      SPRING_DATASOURCE_USERNAME: 
-      SPRING_DATASOURCE_PASSWORD: 
-    networks:
-      -                        # Place le backend sur le réseau applicatif
-
-  # ------------------------
-  # Service Frontend (Angular packagé dans Nginx)
-  # ------------------------
-  emp_frontend:
-    image:                         # Image Docker du frontend (doit être buildée avant: docker build -t emp_frontend:latest emp_frontend/.)
-    container_name:                # Nom du conteneur pour le frontend
-    ports:
-      - ":80"                      # Expose Nginx (port 80 interne) sur 8070 de la machine hôte
-                                      # => L’app sera accessible via http://localhost:8070
+      - "8090:8050"            # API : http://localhost:8090
     restart: always
     depends_on:
-      -                # Démarre après le backend (utile si l’app appelle l’API au démarrage)
+      - db                     # démarre après MySQL
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:mysql://db:3306/emp_db?createDatabaseIfNotExist=true
+      SPRING_DATASOURCE_USERNAME: emp_user      # = MYSQL_USER
+      SPRING_DATASOURCE_PASSWORD: emp_pass123   # = MYSQL_PASSWORD
     networks:
-      - 
+      - emp_net                # joignable par le frontend
+      - emp_db                 # atteint la base
 
-  # ------------------------
-  # Service Base de Données (MySQL)
-  # ------------------------
+  emp_frontend:
+    image: emp_frontend:latest
+    container_name: frontend_cont
+    ports:
+      - "8070:80"              # App : http://localhost:8070
+    restart: always
+    depends_on:
+      - emp_backend
+    networks:
+      - emp_net                # uniquement le réseau applicatif
+
   db:
-    image: mysql:latest               # Image officielle MySQL
+    image: mysql:latest
     container_name: emp_mysql_cont
     volumes:
-      - emp_data:/var/lib/mysql       # Volume persistant pour les données MySQL
+      - emp_data:/var/lib/mysql
     restart: always
     environment:
-      MYSQL_DATABASE: emp_db          # Base créée au démarrage si absente
-      MYSQL_USER:                # Utilisateur applicatif
-      MYSQL_PASSWORD:            # Mot de passe utilisateur applicatif
-      MYSQL_ROOT_PASSWORD:       # Mot de passe root MySQL
+      MYSQL_DATABASE: emp_db
+      MYSQL_USER: emp_user               # ne peut PAS être root
+      MYSQL_PASSWORD: emp_pass123
+      MYSQL_ROOT_PASSWORD: root_pass123
     networks:
-      - 
+      - emp_db                 # isolée du frontend
 
-  # ------------------------
-  # Service phpMyAdmin (UI Web pour MySQL)
-  # ------------------------
   phpmyadmin:
-    image: phpmyadmin                 # Image officielle phpMyAdmin
-    container_name: 
+    image: phpmyadmin
+    container_name: phpmyadmin_cont
     restart: always
     depends_on:
-      - 
+      - db
     ports:
-      - ":80"                     # UI phpMyAdmin: http://localhost:8071
+      - "8071:80"              # UI : http://localhost:8071
     environment:
-      - PMA_ARBITRARY=1               # Autorise la saisie manuelle de l'hôte MySQL (pratique, mais moins restrictif)
-      # Recommandé pour forcer un serveur précis :
-      # - PMA_HOST=db                  # Se connecter directement au service MySQL "db"
-      # - PMA_PORT=3306
+      - PMA_ARBITRARY=1
     networks:
-      - 
+      - emp_db
 
-# ------------------------
-# Volumes (persistance des données)
-# ------------------------
 volumes:
-  emp_data:                           # Volume nommé pour conserver les données MySQL entre redéploiements
+  emp_data:
 
-# ------------------------
-# Réseaux (isolation et DNS interne)
-# ------------------------
 networks:
-  :                            # Réseau bridge dédié ; les services se résolvent par leur nom (emp_backend, db, etc.)
+  emp_net:                     # driver bridge par défaut
+  emp_db:
